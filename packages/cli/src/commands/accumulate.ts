@@ -538,7 +538,8 @@ export async function executeAccumulate(options: AccumulateCommandOptions): Prom
       const parentRecords = currentRecords[nestedDateWindowRule.windowEntity]!;
       const nestedRecords = nestedEvent({
         seed,
-        parents: parentRecords.slice(-newRowsCount),
+        // slice(-0) is the whole array, so zero intake has to pick no parents explicitly
+        parents: newRowsCount > 0 ? parentRecords.slice(-newRowsCount) : [],
         streamKey: (p) => `accum:nested:${entityName}:${p['ID'] ?? p['id']}:cycle:${cycleIndex}`,
         countOf: () => 1,
         timing: nestedDateWindowRule.timing,

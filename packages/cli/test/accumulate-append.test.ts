@@ -96,3 +96,50 @@ describe("resolveSharedScope", () => {
     expect(resolveSharedScope(domain, records, "Person", "Meeting")).toBeUndefined();
   });
 });
+
+describe("Accumulate with a nested date-window rule", () => {
+  const fixtureDataPath = path.resolve(__dirname, "fixtures/more-cheese-data");
+  const tempDir = path.join(os.tmpdir(), "loom-accum-nested-" + Date.now());
+  const projectDir = path.join(tempDir, "project");
+  const baselineDir = path.join(tempDir, "baseline");
+
+  beforeAll(async () => {
+    await fs.cp(fixtureDataPath, projectDir, { recursive: true });
+    // Advocacy actions fall inside a membership period; no ballot rule makes it a role pool, so accumulate
+    // takes the nested date-window path for AdvocacyAction
+    const domainPath = path.join(projectDir, "domain.json");
+    const domain = JSON.parse(await fs.readFile(domainPath, "utf8"));
+    domain.relationalRules = [
+      {
+        kind: "date-window",
+        name: "advocacy-action-within-membership-period",
+        sourceEntity: "AdvocacyAction",
+        dateField: "ActionDate",
+        windowEntity: "MembershipPeriod",
+        windowForeignKey: "PersonID",
+        windowStartField: "StartDate",
+        windowEndField: "EndDate",
+      },
+    ];
+    await fs.writeFile(domainPath, JSON.stringify(domain, null, 2));
+    await executeBuild({ project: projectDir, seed: "42", output: baselineDir });
+  });
+
+  afterAll(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("adds nothing when intake is zero", async () => {
+    const rulesetPath = path.join(projectDir, "ruleset", "common.json");
+    const ruleset = JSON.parse(await fs.readFile(rulesetPath, "utf8"));
+    for (const key of Object.keys(ruleset.params)) {
+      if (key.startsWith("intake_")) delete ruleset.params[key];
+    }
+    ruleset.params.intake_default = 0;
+    await fs.writeFile(rulesetPath, JSON.stringify(ruleset, null, 2));
+    const out = path.join(tempDir, "zero");
+    await executeAccumulate({ project: projectDir, priorState: baselineDir, output: out, cycles: "1", seed: "42" });
+    const diff = execSync(`diff -r -x checkpoint.json ${baselineDir} ${out} || true`).toString().trim();
+    expect(diff).toBe("");
+  });
+});
